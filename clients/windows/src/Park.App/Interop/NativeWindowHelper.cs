@@ -27,10 +27,27 @@ public static partial class NativeWindowHelper
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ReleaseCapture();
+    private static partial bool GetCursorPos(out NativePoint point);
 
-    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static partial nint SendMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>当前光标的屏幕物理像素坐标，用于自行驱动的窗口拖动。</summary>
+    public static (int X, int Y) GetCursorScreenPosition()
+    {
+        var point = new NativePoint();
+        return GetCursorPos(out point) ? (point.X, point.Y) : (0, 0);
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int vKey);
+
+    /// <summary>左键是否仍处于按下状态；拖动窗口时用来判断该收尾。</summary>
+    public static bool IsLeftMouseButtonDown() => (GetAsyncKeyState(0x01) & 0x8000) != 0;
 
     public static AppWindow GetAppWindow(Window window)
     {
@@ -50,13 +67,14 @@ public static partial class NativeWindowHelper
         return SetWindowDisplayAffinity(hwnd, enabled ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
     }
 
-    public static void ConfigureCustomTitleBar(Window window, UIElement customTitleBarElement, bool isDark)
+    public static void ConfigureCustomTitleBar(Window window, bool isDark)
     {
         var appWindow = GetAppWindow(window);
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
 
         window.ExtendsContentIntoTitleBar = true;
-        window.SetTitleBar(customTitleBarElement);
+        // 不调用 SetTitleBar：系统的 HTCAPTION 拖动会进入模态移动循环，结束后 WinUI 的
+        // 指针输入不再恢复（整个界面点不动，只能重启进程）。标题栏拖动由 MainWindow 自行实现。
 
         var titleBar = appWindow.TitleBar;
         titleBar.ExtendsContentIntoTitleBar = true;
@@ -99,18 +117,7 @@ public static partial class NativeWindowHelper
         appWindow.Resize(new SizeInt32(pixelWidth, pixelHeight));
     }
 
-    /// <summary>由指针按下处发起系统窗口拖动，用于自定义标题栏的空白区域。</summary>
-    public static void BeginWindowDrag(Window window)
-    {
-        var hwnd = GetHwnd(window);
-        if (hwnd == 0) return;
-        ReleaseCapture();
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-    }
-
-    private const uint WM_NCLBUTTONDOWN = 0x00A1;
-    private static readonly nint HTCAPTION = 2;
-
+    /// <summary>在普通窗口与小窗（CompactOverlay）之间切换。</summary>
     public static bool ToggleCompactOverlay(Window window)
     {
         var appWindow = GetAppWindow(window);
