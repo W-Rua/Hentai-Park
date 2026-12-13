@@ -22,6 +22,16 @@ public static partial class NativeWindowHelper
     [LibraryImport("user32.dll")]
     internal static partial uint GetDoubleClickTime();
 
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint hWnd);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ReleaseCapture();
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial nint SendMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
     public static AppWindow GetAppWindow(Window window)
     {
         var hwnd = GetHwnd(window);
@@ -66,11 +76,40 @@ public static partial class NativeWindowHelper
         titleBar.ButtonPressedForegroundColor = fg;
     }
 
+    /// <summary>
+    /// 按设计稿的 DIP 尺寸设置窗口：换算成物理像素，并夹在当前显示器工作区内。
+    /// AppWindow.Resize 接收物理像素，直接传 DIP 会在 125%/150%/200% 缩放下把窗口压小。
+    /// </summary>
     public static void ResizeWindow(Window window, int width, int height)
     {
         var appWindow = GetAppWindow(window);
-        appWindow.Resize(new SizeInt32(width, height));
+        var hwnd = GetHwnd(window);
+        var scale = hwnd == 0 ? 1.0 : GetDpiForWindow(hwnd) / 96.0;
+        if (scale <= 0) scale = 1.0;
+
+        var pixelWidth = (int)Math.Round(width * scale);
+        var pixelHeight = (int)Math.Round(height * scale);
+        var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        if (area.Width > 0 && area.Height > 0)
+        {
+            pixelWidth = Math.Min(pixelWidth, area.Width);
+            pixelHeight = Math.Min(pixelHeight, area.Height);
+        }
+
+        appWindow.Resize(new SizeInt32(pixelWidth, pixelHeight));
     }
+
+    /// <summary>由指针按下处发起系统窗口拖动，用于自定义标题栏的空白区域。</summary>
+    public static void BeginWindowDrag(Window window)
+    {
+        var hwnd = GetHwnd(window);
+        if (hwnd == 0) return;
+        ReleaseCapture();
+        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    }
+
+    private const uint WM_NCLBUTTONDOWN = 0x00A1;
+    private static readonly nint HTCAPTION = 2;
 
     public static bool ToggleCompactOverlay(Window window)
     {

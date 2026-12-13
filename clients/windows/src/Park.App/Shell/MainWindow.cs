@@ -266,6 +266,16 @@ public sealed class MainWindow : Window
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+        // 空白处也能拖动窗口：底层铺满整条标题栏，按钮在上层照常响应。
+        var dragSurface = new Grid { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(1, 0, 0, 0)) };
+        Grid.SetColumnSpan(dragSurface, bar.ColumnDefinitions.Count);
+        dragSurface.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(dragSurface).Properties.IsLeftButtonPressed)
+                NativeWindowHelper.BeginWindowDrag(this);
+        };
+        bar.Children.Add(dragSurface);
+
         _backButton = new Button
         {
             Content = new FontIcon { Glyph = "\uE72B", FontSize = 14 },

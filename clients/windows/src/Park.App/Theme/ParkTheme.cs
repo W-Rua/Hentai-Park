@@ -334,6 +334,7 @@ public static class ParkKit
             MinHeight = 36,
         };
         if (onClick is not null) btn.Click += (_, _) => onClick();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, label);
         return btn;
     }
 
@@ -364,12 +365,14 @@ public static class ParkKit
             MinHeight = 34,
         };
         if (onClick is not null) btn.Click += (_, _) => onClick();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, label);
         return btn;
     }
 
     public static void SetTonalButtonLabel(Button button, string text)
     {
         ((StackPanel)button.Content).Children.OfType<TextBlock>().Single().Text = text;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
     }
 
     public static void SetTonalButtonSelection(Button button, bool selected, string glyph)
