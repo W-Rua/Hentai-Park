@@ -34,7 +34,6 @@ public sealed class MainWindow : Window
     private Func<FrameworkElement>? _currentPageBuilder;
 
     private Grid _rootGrid = null!;
-    private Grid _titleBarDragRegion = null!;
     private Button _backButton = null!;
     private AutoSuggestBox _globalSearchBox = null!;
     private Border _incognitoPill = null!;
@@ -47,13 +46,15 @@ public sealed class MainWindow : Window
     private Grid? _compactPlayer;
     private Border? _videoFrame;
 
-    // 自行驱动的标题栏拖动状态：记录按下时的光标与窗口位置，移动时按位移量平移窗口。
+    // 拖动状态：记录按下时的光标与窗口位置，移动时按位移量平移窗口。
     private bool _titleBarDragging;
     private DispatcherTimer? _dragTimer;
     private int _dragCursorX;
     private int _dragCursorY;
     private int _dragWindowX;
     private int _dragWindowY;
+    private int _dragTargetX;
+    private int _dragTargetY;
 
     private static readonly HashSet<MainWindow> OpenWindows = [];
     private static long? _inactiveSince;
@@ -268,19 +269,21 @@ public sealed class MainWindow : Window
             return;
         }
         var cursor = NativeWindowHelper.GetCursorScreenPosition();
-        NativeWindowHelper.GetAppWindow(this).Move(new PointInt32(
-            _dragWindowX + (cursor.X - _dragCursorX),
-            _dragWindowY + (cursor.Y - _dragCursorY)));
+        _dragTargetX = _dragWindowX + (cursor.X - _dragCursorX);
+        _dragTargetY = _dragWindowY + (cursor.Y - _dragCursorY);
     }
 
     private void StopTitleBarDrag()
     {
-        _titleBarDragging = false;
         _dragTimer?.Stop();
+        if (!_titleBarDragging) return;
+        _titleBarDragging = false;
+        NativeWindowHelper.GetAppWindow(this).Move(new PointInt32(_dragTargetX, _dragTargetY));
     }
 
     private Grid BuildTitleBar(ParkBrushScheme c)
-    {        var bar = new Grid
+    {
+        var bar = new Grid
         {
             Height = 46,
             Padding = new Thickness(10, 0, 148, 0),
@@ -293,10 +296,8 @@ public sealed class MainWindow : Window
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        // 空白处也能拖动窗口：事件挂在整条标题栏上（按钮/搜索框会自行处理并阻止冒泡）。
-        // 拖动靠定时轮询光标位置并平移窗口，不进入系统的 HTCAPTION 模态移动循环——
-        // 走系统拖动后 WinUI 的指针输入不会恢复，表现为整个界面点不动、只能重启进程。
-        // 也不用 PointerMoved 跟手：窗口一移动，WinUI 会丢掉指针捕获，拖动只跟一帧就停。
+        // 拖动窗口：顶部这一行仍由自己驱动平移，不进入系统的 HTCAPTION 模态移动循环。
+        // 按钮和搜索框会自行处理指针事件并阻止冒泡，所以只有空白处会触发拖动。
         bar.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) return;
@@ -306,6 +307,8 @@ public sealed class MainWindow : Window
             var position = NativeWindowHelper.GetAppWindow(this).Position;
             _dragWindowX = position.X;
             _dragWindowY = position.Y;
+            _dragTargetX = position.X;
+            _dragTargetY = position.Y;
             _titleBarDragging = true;
             if (_dragTimer is null)
             {
@@ -370,9 +373,9 @@ public sealed class MainWindow : Window
         Grid.SetColumn(brandRow, 1);
         bar.Children.Add(brandRow);
 
-        _titleBarDragRegion = new Grid { Background = null };
-        Grid.SetColumn(_titleBarDragRegion, 2);
-        bar.Children.Add(_titleBarDragRegion);
+        var dragSpacer = new Grid { Background = null };
+        Grid.SetColumn(dragSpacer, 2);
+        bar.Children.Add(dragSpacer);
 
         var centerTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
 

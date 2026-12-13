@@ -72,9 +72,10 @@ public static partial class NativeWindowHelper
         var appWindow = GetAppWindow(window);
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
 
-        window.ExtendsContentIntoTitleBar = true;
-        // 不调用 SetTitleBar：系统的 HTCAPTION 拖动会进入模态移动循环，结束后 WinUI 的
-        // 指针输入不再恢复（整个界面点不动，只能重启进程）。标题栏拖动由 MainWindow 自行实现。
+        // 不使用 ExtendsContentIntoTitleBar 自绘标题栏：在加载了运行时资源的环境里，
+        // 这种模式下窗口一旦移动，WinUI 的指针输入会整体失效——点击、悬停全部无响应，
+        // 移回原位也无法恢复，只能重启进程。改用系统标准标题栏后移动与输入都正常。
+        window.ExtendsContentIntoTitleBar = false;
 
         var titleBar = appWindow.TitleBar;
         titleBar.ExtendsContentIntoTitleBar = true;
@@ -107,6 +108,18 @@ public static partial class NativeWindowHelper
 
         var pixelWidth = (int)Math.Round(width * scale);
         var pixelHeight = (int)Math.Round(height * scale);
+        // 系统标准标题栏会占去一部分客户区高度，用它的实际高度把内容尺寸补回来。
+        var captionHeight = 32.0;
+        try
+        {
+            var bar = appWindow.TitleBar;
+            if (bar is not null && bar.Height > 0) captionHeight = bar.Height;
+        }
+        catch
+        {
+            // 取不到标题栏高度时按 32 DIP 的标准标题栏估算。
+        }
+        pixelHeight += (int)Math.Round(captionHeight * scale);
         var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         if (area.Width > 0 && area.Height > 0)
         {
